@@ -27,6 +27,17 @@ If you are not comfortable with that, do not use it.
 
 The model check is deliberate. Other Fujifilm cameras store their settings differently, and writing this camera's layout to another model could scramble its settings.
 
+## Other cameras
+
+Only the X-T30 III is supported today, and the app will not write to anything else. This is not a switch that can simply be turned off: each Fujifilm body keeps its settings in its own layout. Between the few models that have been studied in the open, the position of the slot names, the checksum and even the codes for the film simulations all differ, and some bodies have four custom slots, not seven. Writing one camera's layout to another would put wrong values into its settings.
+
+A model can be added once two things exist:
+
+1. **Its layout, checked against a real camera.** That means settings files read from that model, compared with what the camera's own menu shows.
+2. **An owner willing to test.** Someone has to confirm the app reads their slots correctly, then try a first send to a slot they don't mind losing.
+
+If you own another Fujifilm body and want it supported, open an issue saying which model and firmware you have. Please **do not attach your camera's settings file publicly**: it can hold personal details such as the name in your copyright field, the camera's serial number and saved network names.
+
 ## How it tries to stay safe
 
 - It only talks to a camera that identifies itself as an X-T30 III and whose settings file has exactly the expected size and header.
