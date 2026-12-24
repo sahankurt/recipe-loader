@@ -4,6 +4,7 @@ import SwiftUI
 struct CameraPanel: View {
     @Bindable var model: AppModel
     @State private var confirmsUndo = false
+    @State private var confirmsUntested = false
 
     var body: some View {
         ScrollView {
@@ -13,6 +14,7 @@ struct CameraPanel: View {
                 case .failed(let message): connectChoices(error: message)
                 case .connecting(let status): connecting(status)
                 case .connected(let identity): connected(identity)
+                case .untested(let name, let transport): untested(name, transport)
                 }
             }
             .padding(16)
@@ -54,7 +56,7 @@ struct CameraPanel: View {
                           steps: "Set CONNECTION MODE to USB RAW CONV./BACKUP RESTORE, plug in the cable and switch the camera on. USB hasn’t been tried on a real camera yet.") {
                 Task { await model.connect(.usb) }
             }
-            Text("Only the X-T30 III is supported. Other models are refused before anything is written.")
+            Text("Tested with the X-T30 III. Any other model is stopped first, and only continues if you choose to try it at your own risk.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -70,6 +72,30 @@ struct CameraPanel: View {
         }
     }
 
+    // MARK: Untested model
+
+    private func untested(_ name: String, _ transport: Transport) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Untested Camera").font(.title2.weight(.semibold)).tracking(-0.2)
+            WarningNote(title: "“\(name)” hasn’t been tested",
+                        detail: "This app only knows where the X-T30 III keeps its settings. Another model may keep them somewhere else.")
+            Text("You can try it anyway. The app will read the camera and show what it finds. If the slots it shows don’t match the camera’s own menu exactly, the layout is different and you must not send.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Cancel") { model.disconnect() }
+                Spacer()
+                Button("Try Anyway…") { confirmsUntested = true }
+            }
+            .confirmationDialog("Continue with an untested camera?", isPresented: $confirmsUntested) {
+                Button("Continue at My Own Risk", role: .destructive) {
+                    Task { await model.connect(transport, allowingUntestedModels: true) }
+                }
+            } message: {
+                Text("On a model other than the X-T30 III the app may read nonsense, and a send could put wrong values on your camera. Your settings are backed up before every send, and nothing is sent until you press Send.")
+            }
+        }
+    }
+
     // MARK: Connected
 
     private func connected(_ identity: CameraIdentity) -> some View {
@@ -81,6 +107,10 @@ struct CameraPanel: View {
                     Text("Connected over \(identity.transport.rawValue) · firmware \(identity.firmware.isEmpty ? "unknown" : identity.firmware)")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            if !identity.isTested {
+                WarningNote(title: "Experimental: untested camera",
+                            detail: "Only the X-T30 III has been tested. If any slot below differs from the camera’s own menu, don’t send.")
             }
             if !model.layoutConfirmed { confirmBanner }
             VStack(alignment: .leading, spacing: 8) {

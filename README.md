@@ -1,6 +1,6 @@
 # Recipe Loader
 
-A free Mac app that sends film recipes to a Fujifilm X-T30 III over Bluetooth.
+A free Mac app that sends film recipes to a Fujifilm camera over Bluetooth. Tested on the X-T30 III; other models are experimental.
 
 Pick a recipe, click one of the camera's custom slots (C1–C7), and send. Several slots can go in one send. You can also write your own recipes.
 
@@ -23,24 +23,32 @@ If you are not comfortable with that, do not use it.
 | X-T30 III, firmware 1.10, Bluetooth: read slots, send recipes, read back | Works on one camera |
 | Undo after a send | Written, not yet tried on a camera |
 | USB | Written, **never tried on a camera** |
-| Any other camera model | **Not supported. The app refuses to write to it.** |
-
-The model check is deliberate. Other Fujifilm cameras store their settings differently, and writing this camera's layout to another model could scramble its settings.
+| Any other camera model | **Experimental and untested.** See [Other cameras](#other-cameras) |
 
 ## Other cameras
 
-Only the X-T30 III is supported today, and the app will not write to anything else. This is not a switch that can simply be turned off: each Fujifilm body keeps its settings in its own layout. Between the few models that have been studied in the open, the position of the slot names, the checksum and even the codes for the film simulations all differ, and some bodies have four custom slots, not seven. Writing one camera's layout to another would put wrong values into its settings.
+**The app has only ever been tested on the X-T30 III. On any other model you are experimenting, and the risk is higher.**
 
-A model can be added once two things exist:
+When another model connects, the app stops and tells you it is untested. If you choose "Try Anyway", it carries on in an experimental mode. Read this first.
 
-1. **Its layout, checked against a real camera.** That means settings files read from that model, compared with what the camera's own menu shows.
-2. **An owner willing to test.** Someone has to confirm the app reads their slots correctly, then try a first send to a slot they don't mind losing.
+**Why it is risky.** Each Fujifilm body keeps its settings in its own layout. Between the few models that have been studied in the open, the position of the slot names, the checksum and even the codes for the film simulations all differ, and some bodies have four custom slots, not seven. The app only knows the X-T30 III's layout. On a different layout a send could put wrong values into a slot, or change a setting outside the slots.
 
-If you own another Fujifilm body and want it supported, open an issue saying which model and firmware you have. Please **do not attach your camera's settings file publicly**: it can hold personal details such as the name in your copyright field, the camera's serial number and saved network names.
+**What still protects you in experimental mode**
+
+- The settings file must have the same size and header as the X-T30 III's. A camera whose file is a different size cannot be read at all and is refused.
+- Every slot must decode to values the app knows. One unknown byte and the app refuses to write.
+- You are asked to compare what the app read with the camera's own EDIT/SAVE CUSTOM SETTING menu. **If anything differs, even slightly, the layout is not the same. Do not send.** This comparison is the real test.
+- Your settings are backed up before every send, and Undo sends that untouched backup back.
+
+**What does not protect you.** If the slots match but the checksum lives somewhere else on your model, the camera will most likely reject the send. That has not been observed on any model here, so treat it as unknown. Film simulation codes can also differ between models even when everything else matches, so check the film simulation on the camera after a send.
+
+**If you try it,** start with one recipe into a slot you don't care about, check that slot on the camera, and only then go further.
+
+**Tell us how it went.** Open an issue with your model, firmware and what happened, whether it worked or not. Please **do not attach your camera's settings file publicly**: it can hold personal details such as the name in your copyright field, the camera's serial number and saved network names.
 
 ## How it tries to stay safe
 
-- It only talks to a camera that identifies itself as an X-T30 III and whose settings file has exactly the expected size and header.
+- It stops at any camera that isn't an X-T30 III and continues only if you choose to. The settings file must always have exactly the expected size and header.
 - It reads the camera immediately before writing, and refuses if anything differs from what you were shown.
 - It changes only the slots you chose, plus the file's checksum. Any other difference stops the send.
 - After sending it reads the camera back and compares.
@@ -61,7 +69,7 @@ Fujifilm does not document how settings are stored or transferred. The details h
 
 ## Download
 
-Get `Recipe-Loader-0.1.0.zip` from the [latest release](https://github.com/sahankurt/recipe-loader/releases/latest), unzip it, and move **Recipe Loader** to your Applications folder. It runs on Apple silicon and Intel Macs with macOS 14 or later. The Intel build has not been tried on an Intel Mac.
+Get the zip from the [latest release](https://github.com/sahankurt/recipe-loader/releases/latest), unzip it, and move **Recipe Loader** to your Applications folder. It runs on Apple silicon and Intel Macs with macOS 14 or later. The Intel build has not been tried on an Intel Mac.
 
 The app is not signed with an Apple Developer ID, so macOS will refuse to open it the first time and say it cannot check it for malicious software. If you decide to trust it:
 

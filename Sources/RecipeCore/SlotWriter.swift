@@ -59,7 +59,7 @@ public enum SlotWriter {
         guard try SlotCodec.decode(slot: slot, in: bytes) == .readable(name: name, settings: wanted) else {
             throw CameraError.readBackMismatch("the edited file didn’t decode to the recipe")
         }
-        let edited = try BackupFile(validating: Data(bytes))
+        let edited = try BackupFile(validating: Data(bytes), allowingUntestedModels: !file.isTestedModel)
         return SlotEdit(slot: slot, name: name, settings: wanted, original: file, edited: edited,
                         packed: try Framing.pack(edited.data), changedBytes: changed.count)
     }

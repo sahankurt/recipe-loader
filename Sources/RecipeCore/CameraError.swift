@@ -28,8 +28,8 @@ public enum CameraError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notABackup(let why): "This isn’t a camera settings backup (\(why)). Nothing was changed."
-        case .wrongCamera(let found): "This app only works with the X-T30 III. The connected camera reports “\(found)”. Nothing was changed."
-        case .wrongSize(let found, let expected): "The camera’s settings file is \(found) bytes; \(expected) were expected. Its firmware may be newer than this app knows. Nothing was changed."
+        case .wrongCamera(let found): "This app has only been tested with the X-T30 III. The connected camera reports “\(found)”. Nothing was changed."
+        case .wrongSize(let found, let expected): "The camera’s settings file is \(found) bytes; \(expected) were expected. This model or firmware lays its settings out differently, so the app can’t read it. Nothing was changed."
         case .transferDamaged(let why): "The transfer arrived damaged (\(why)). Nothing was changed."
         case .valueOutOfRange(let field, let value): "\(field) \(value) is outside what the camera accepts."
         case .unsupportedValue(let field, let value): "\(field) “\(value)” isn’t a value this app has confirmed for the X-T30 III, so it won’t write it."

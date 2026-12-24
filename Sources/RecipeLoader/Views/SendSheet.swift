@@ -43,6 +43,10 @@ struct SendSheet: View {
                 }
             }
             .frame(maxHeight: 330)
+            if model.identity?.isTested == false {
+                WarningNote(title: "Untested camera",
+                            detail: "This could put wrong values on your camera. Your current settings are backed up first, and Undo puts them back.")
+            }
             HStack(spacing: 12) {
                 Label("The camera is read first. If anything on it has changed, nothing is sent.", systemImage: "checkmark.shield")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

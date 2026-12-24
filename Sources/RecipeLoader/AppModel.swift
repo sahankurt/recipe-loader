@@ -9,6 +9,8 @@ final class AppModel {
         case disconnected
         case connecting(String)
         case connected(CameraIdentity)
+        /// A camera other than the X-T30 III answered. Nothing was read into the app; the user may opt in to try it.
+        case untested(model: String, transport: Transport)
         case failed(String)
     }
 
@@ -51,14 +53,18 @@ final class AppModel {
     private var connection: (any CameraConnection)?
 
     /// Launched with `-sampleCamera`, the app shows made-up slots so the screens can be seen without a camera.
-    /// No connection exists in that mode, so nothing can be sent.
+    /// `-sampleUntested` does the same as an untested model, and `-sampleUntestedPrompt` shows the opt-in card.
+    /// No connection exists in these modes, so nothing can be sent.
     init() {
         do { recipes = try CustomRecipeStore.load() } catch { sourceErrors[.custom] = "Couldn’t read your saved recipes (\(error.localizedDescription))." }
-        guard ProcessInfo.processInfo.arguments.contains("-sampleCamera"),
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-sampleUntestedPrompt") { cameraState = .untested(model: "X100VI", transport: .bluetooth); return }
+        let untested = arguments.contains("-sampleUntested")
+        guard untested || arguments.contains("-sampleCamera"),
               let file = try? SampleFile.make(), let found = try? SlotWriter.slots(in: file) else { return }
         slots = found
-        cameraState = .connected(CameraIdentity(model: "X-T30 III (sample)", firmware: "", transport: .usb))
-        showsCameraProfile = true
+        cameraState = .connected(CameraIdentity(model: untested ? "X100VI (sample)" : "X-T30 III (sample)", firmware: "", transport: .usb, isTested: !untested))
+        showsCameraProfile = !untested
     }
 
     var visibleRecipes: [Recipe] {
@@ -148,8 +154,9 @@ final class AppModel {
 
     // MARK: Camera
 
-    func connect(_ transport: Transport) async {
+    func connect(_ transport: Transport, allowingUntestedModels: Bool = false) async {
         let camera: any CameraConnection = transport == .bluetooth ? BluetoothConnection() : USBConnection()
+        camera.allowsUntestedModels = allowingUntestedModels
         camera.onStatus = { [weak self] status in
             guard let self else { return }
             if case .connecting = self.cameraState { self.cameraState = .connecting(status) }
@@ -176,7 +183,11 @@ final class AppModel {
             camera.disconnect()
             guard connection === camera else { return }
             connection = nil
-            cameraState = .failed(error.localizedDescription)
+            if case CameraError.wrongCamera(let found) = error {
+                cameraState = .untested(model: found, transport: transport)
+            } else {
+                cameraState = .failed(error.localizedDescription)
+            }
         }
     }
 

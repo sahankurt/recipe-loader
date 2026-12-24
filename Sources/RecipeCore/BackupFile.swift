@@ -13,13 +13,18 @@ public struct BackupFile: Equatable, Sendable {
 
     public var data: Data { Data(bytes) }
 
-    public init(validating data: Data) throws {
+    /// False for a model this app has never been checked against.
+    public var isTestedModel: Bool { Self.isSupported(model: model) }
+
+    /// `allowingUntestedModels` skips only the model-name check, and only after the user has opted in.
+    /// The header and size checks always apply: a file of another size has a different layout altogether.
+    public init(validating data: Data, allowingUntestedModels: Bool = false) throws {
         let bytes = [UInt8](data)
         guard bytes.count > 0xA8 else { throw CameraError.notABackup("too short") }
         guard String(decoding: bytes[0..<16], as: UTF8.self) == Self.magic else { throw CameraError.notABackup("missing header") }
         guard String(decoding: bytes[16..<20], as: UTF8.self) == Self.version else { throw CameraError.notABackup("unknown version") }
         let model = String(decoding: bytes[Self.modelRange].prefix { $0 != 0 }, as: UTF8.self)
-        guard Self.isSupported(model: model) else { throw CameraError.wrongCamera(found: model.isEmpty ? "unknown" : model) }
+        guard allowingUntestedModels || Self.isSupported(model: model) else { throw CameraError.wrongCamera(found: model.isEmpty ? "unknown" : model) }
         let payloadStart = Self.le32(bytes, 0x98), payloadLength = Self.le32(bytes, 0xA0)
         guard payloadStart == 0xA8, payloadStart + payloadLength == bytes.count else { throw CameraError.notABackup("inconsistent header") }
         guard bytes.count == XT30III.fileSize else { throw CameraError.wrongSize(found: bytes.count, expected: XT30III.fileSize) }

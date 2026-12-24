@@ -12,6 +12,7 @@ final class USBConnection: CameraConnection {
     var onDisconnect: () -> Void = {} { didSet { link.onDisconnect = onDisconnect } }
     var canUndo: Bool { !undoable.isEmpty }
     private(set) var writeStarted = false
+    var allowsUntestedModels = false
 
     private static let gapBetweenWrites = Duration.milliseconds(20)
     private static let settleAfterSelect = Duration.milliseconds(100)
@@ -26,9 +27,10 @@ final class USBConnection: CameraConnection {
         onStatus("Looking for your camera on USB")
         try await link.open()
         let identity = try await link.identity()
-        guard BackupFile.isSupported(model: identity.model) else { throw CameraError.wrongCamera(found: identity.model) }
+        let isTested = BackupFile.isSupported(model: identity.model)
+        guard isTested || allowsUntestedModels else { throw CameraError.wrongCamera(found: identity.model) }
         snapshots = try await readAll()
-        return CameraIdentity(model: identity.model, firmware: identity.firmware, transport: transport)
+        return CameraIdentity(model: identity.model, firmware: identity.firmware, transport: transport, isTested: isTested)
     }
 
     func readSlots() async throws -> [CameraSlot] { snapshots.map(USBSlotCodec.decode) }

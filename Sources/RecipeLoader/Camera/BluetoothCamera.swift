@@ -132,7 +132,7 @@ final class BluetoothCamera {
             }
             let packed = try Framing.join(bodies)
             guard let file = Zlib.inflate(packed, expectedSize: expectedSize) else {
-                throw CameraError.transferDamaged("couldn’t unpack to \(expectedSize) bytes")
+                throw CameraError.transferDamaged("it didn’t unpack to the \(expectedSize) bytes an X-T30 III sends; a camera that lays its settings out differently can’t be read")
             }
             try await link.write(ID.result, Word.end)
             return (packed, file)

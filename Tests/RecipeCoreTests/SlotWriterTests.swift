@@ -67,6 +67,32 @@ final class SlotWriterTests: XCTestCase {
         XCTAssertThrowsError(try BackupFile(validating: Data(good.dropLast())))
     }
 
+    func test_backupFile_acceptsAnotherModelOnlyWhenOptedIn_andStillChecksSizeAndHeader() throws {
+        let good = try Self.makeFile().bytes
+        var other = good; other.replaceSubrange(0x14..<(0x14 + 7), with: Array("X100VI\0".utf8))
+        var badMagic = other; badMagic[0] = 0x58
+
+        XCTAssertThrowsError(try BackupFile(validating: Data(other)))
+        let file = try BackupFile(validating: Data(other), allowingUntestedModels: true)
+        XCTAssertEqual(file.model, "X100VI")
+        XCTAssertFalse(file.isTestedModel)
+        XCTAssertTrue(try Self.makeFile().isTestedModel)
+        XCTAssertThrowsError(try BackupFile(validating: Data(other.dropLast()), allowingUntestedModels: true))
+        XCTAssertThrowsError(try BackupFile(validating: Data(badMagic), allowingUntestedModels: true))
+    }
+
+    func test_plan_keepsEveryCheckForAnUntestedModelThatWasOptedIn() throws {
+        var other = try Self.makeFile().bytes; other.replaceSubrange(0x14..<(0x14 + 7), with: Array("X100VI\0".utf8))
+        let file = try BackupFile(validating: Data(other), allowingUntestedModels: true)
+        let edit = try SlotWriter.plan(Self.kodachrome, name: "K", slot: 2, in: file)
+        XCTAssertEqual(edit.edited.model, "X100VI")
+        XCTAssertEqual(try SlotWriter.slots(in: edit.edited)[1].name, "K")
+
+        var unknownByte = other; unknownByte[L.record(2) + L.Field.film] = 99
+        let odd = try BackupFile(validating: Data(unknownByte), allowingUntestedModels: true)
+        XCTAssertThrowsError(try SlotWriter.slots(in: odd))   // a layout that doesn't fit is still refused
+    }
+
     // MARK: Planning an edit
 
     func test_plan_changesOnlyTheChosenSlotAndTheChecksum() throws {

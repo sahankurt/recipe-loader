@@ -17,6 +17,7 @@ final class BluetoothConnection: CameraConnection {
     /// 2 s is what worked on a real X-T30 III; at 0.5 s the camera dropped the Bluetooth link.
     private static let readBackWaits = [2.0, 3.0]
     private(set) var writeStarted = false
+    var allowsUntestedModels = false
     private let camera = BluetoothCamera()
     private var latest: Download?
     /// The camera's settings from just before the last send, and the edit that was sent.
@@ -31,7 +32,7 @@ final class BluetoothConnection: CameraConnection {
         latest = first
         // Wired only now: during pairing the camera drops the link on purpose.
         camera.link.onDisconnect = { [weak self] in self?.onDisconnect() }
-        return CameraIdentity(model: first.file.model, firmware: camera.firmware, transport: transport)
+        return CameraIdentity(model: first.file.model, firmware: camera.firmware, transport: transport, isTested: first.file.isTestedModel)
     }
 
     func readSlots() async throws -> [CameraSlot] {
@@ -110,7 +111,7 @@ final class BluetoothConnection: CameraConnection {
 
     private func download() async throws -> Download {
         let result = try await camera.downloadSettings(expectedSize: XT30III.fileSize)
-        return (try BackupFile(validating: result.file), result.wire)
+        return (try BackupFile(validating: result.file, allowingUntestedModels: allowsUntestedModels), result.wire)
     }
 
     /// Reads the camera back soon after a restore, and once more after a longer wait if it wasn't ready.
