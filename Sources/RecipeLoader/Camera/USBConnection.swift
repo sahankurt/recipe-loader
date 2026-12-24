@@ -19,6 +19,8 @@ final class USBConnection: CameraConnection {
 
     private let link = PTPLink()
     private var snapshots: [USBSlotSnapshot] = []
+    private var layout = CameraLayouts.xt30III
+    private var firmware = ""
     private typealias Job = (item: SendItem, before: USBSlotSnapshot, writes: [Write])
     /// Each slot as it was before the last send, what was written, and what the send left (nil if it failed midway).
     private var undoable: [(before: USBSlotSnapshot, codes: [UInt16], after: USBSlotSnapshot?)] = []
@@ -27,13 +29,15 @@ final class USBConnection: CameraConnection {
         onStatus("Looking for your camera on USB")
         try await link.open()
         let identity = try await link.identity()
-        let isTested = BackupFile.isSupported(model: identity.model)
-        guard isTested || allowsUntestedModels else { throw CameraError.wrongCamera(found: identity.model) }
+        guard CameraLayouts.isKnown(model: identity.model) else { throw CameraError.wrongCamera(found: identity.model) }
+        layout = CameraLayouts.usbLayout(for: identity.model) ?? CameraLayouts.xt30III
+        firmware = identity.firmware
         snapshots = try await readAll()
-        return CameraIdentity(model: identity.model, firmware: identity.firmware, transport: transport, isTested: isTested)
+        return CameraIdentity(model: identity.model, firmware: identity.firmware, transport: transport,
+                              isTested: CameraLayouts.isTested(model: identity.model), slotCount: layout.slotCount, writable: true, fileSize: layout.fileSize)
     }
 
-    func readSlots() async throws -> [CameraSlot] { snapshots.map(USBSlotCodec.decode) }
+    func readSlots() async throws -> [CameraSlot] { snapshots.map { USBSlotCodec.decode($0, layout: layout) } }
 
     func send(_ items: [SendItem], progress: @escaping (Double) -> Void) async throws -> [SafetyCheck] {
         writeStarted = false
@@ -42,10 +46,10 @@ final class USBConnection: CameraConnection {
         // Everything is validated before the first write, so one bad recipe refuses the whole send.
         let jobs: [Job] = try items.map { item in
             guard let known = fresh.first(where: { $0.slot == item.slot }) else { throw CameraError.valueOutOfRange(field: "Slot", value: "\(item.slot)") }
-            let before = USBSlotCodec.decode(known)
+            let before = USBSlotCodec.decode(known, layout: layout)
             guard before.inUse else { throw CameraError.slotNotInUse(item.slot) }
             if let problem = before.problem { throw CameraError.slotUnreadable(slot: item.slot, reason: problem) }
-            return (item, known, try USBSlotCodec.writes(for: item.settings.asStored, name: item.name))
+            return (item, known, try USBSlotCodec.writes(for: item.settings.asStored, name: item.name, layout: layout, firmware: firmware))
         }
         let label = "before " + items.map { "C\($0.slot)" }.joined(separator: " ")
         let saved = try BackupStore.save(try JSONEncoder().encode(fresh), label: label, fileExtension: "json")
@@ -61,7 +65,7 @@ final class USBConnection: CameraConnection {
         let others = fresh.filter { !sent.contains($0.slot) } == after.filter { !sent.contains($0.slot) }
         let checks = jobs.flatMap { verify($0, accepted: accepted[$0.item.slot] ?? [], after: after) }
         snapshots = after
-        return [SafetyCheck("Backup saved first", "All seven slots from before this send are in \(saved.lastPathComponent).")] + checks
+        return [SafetyCheck("Backup saved first", "All \(layout.slotCount) slots from before this send are in \(saved.lastPathComponent).")] + checks
             + [SafetyCheck("Other slots untouched", others ? "Every slot that wasn’t sent reads exactly as before." : "A slot that wasn’t sent reads differently from before.", passed: others)]
     }
 
@@ -149,7 +153,7 @@ final class USBConnection: CameraConnection {
 
     private func readAll() async throws -> [USBSlotSnapshot] {
         var all: [USBSlotSnapshot] = []
-        for slot in 1...XT30III.slotCount {
+        for slot in 1...layout.slotCount {
             onStatus("Reading C\(slot)")
             all.append(try await read(slot))
         }

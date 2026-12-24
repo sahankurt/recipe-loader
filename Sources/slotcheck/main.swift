@@ -36,7 +36,7 @@ func findRecipe(named query: String, in catalog: [Recipe], sources: [any RecipeS
 /// Splits the packed file into frames and joins them again, as a download from the camera would.
 func survivesTransfer(_ batch: BatchEdit) throws -> Bool {
     let bodies = try Framing.frames(for: batch.packed).map { try Framing.parseChunk($0).body }
-    return Zlib.inflate(try Framing.join(bodies), expectedSize: XT30III.fileSize) == batch.edited.data
+    return Zlib.inflate(try Framing.join(bodies), expectedSize: batch.edited.bytes.count) == batch.edited.data
 }
 
 func run() async throws {
@@ -110,7 +110,7 @@ func run() async throws {
         allPassed = allPassed && check.passed
         print("  [\(check.passed ? "pass" : "FAIL")] \(check.title): \(check.detail)")
     }
-    let untouched = (1...XT30III.slotCount).filter { slot in !written.contains { $0.slot == slot } }
+    let untouched = (1...file.layout.slotCount).filter { slot in !written.contains { $0.slot == slot } }
     let originalSlots = try SlotWriter.slots(in: original), finalSlots = try SlotWriter.slots(in: reread)
     let untouchedSame = untouched.allSatisfy { originalSlots[$0 - 1] == finalSlots[$0 - 1] }
     print("  [\(untouchedSame ? "pass" : "FAIL")] Slots not written (\(untouched.map { "C\($0)" }.joined(separator: ", "))) are identical to the original file")

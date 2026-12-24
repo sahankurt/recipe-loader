@@ -56,7 +56,7 @@ struct CameraPanel: View {
                           steps: "Set CONNECTION MODE to USB RAW CONV./BACKUP RESTORE, plug in the cable and switch the camera on. USB hasn’t been tried on a real camera yet.") {
                 Task { await model.connect(.usb) }
             }
-            Text("Tested with the X-T30 III. Any other model is stopped first, and only continues if you choose to try it at your own risk.")
+            Text("Knows 24 settings-file layouts covering 20 Fujifilm models. Only the X-T30 III has been tried on hardware; any other known model is experimental.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -77,21 +77,27 @@ struct CameraPanel: View {
     private func untested(_ name: String, _ transport: Transport) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Untested Camera").font(.title2.weight(.semibold)).tracking(-0.2)
-            WarningNote(title: "“\(name)” hasn’t been tested",
-                        detail: "This app only knows where the X-T30 III keeps its settings. Another model may keep them somewhere else.")
-            Text("You can try it anyway. The app will read the camera and show what it finds. If the slots it shows don’t match the camera’s own menu exactly, the layout is different and you must not send.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
+            WarningNote(title: "“\(name)” isn’t in the layout table",
+                        detail: "This app only knows where the listed Fujifilm models keep their settings. Another model may keep them somewhere else.")
+            if transport == .usb {
+                Text("USB can’t match an unknown camera to a layout, because it never downloads the settings file. Connect over Bluetooth to try this camera.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Cancel") { model.disconnect() }
-                Spacer()
-                Button("Try Anyway…") { confirmsUntested = true }
-            }
-            .confirmationDialog("Continue with an untested camera?", isPresented: $confirmsUntested) {
-                Button("Continue at My Own Risk", role: .destructive) {
-                    Task { await model.connect(transport, allowingUntestedModels: true) }
+            } else {
+                Text("You can try it anyway. The app will read the camera and show what it finds. If the slots it shows don’t match the camera’s own menu exactly, the layout is different and you must not send.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Cancel") { model.disconnect() }
+                    Spacer()
+                    Button("Try Anyway…") { confirmsUntested = true }
                 }
-            } message: {
-                Text("On a model other than the X-T30 III the app may read nonsense, and a send could put wrong values on your camera. Your settings are backed up before every send, and nothing is sent until you press Send.")
+                .confirmationDialog("Continue with an untested camera?", isPresented: $confirmsUntested) {
+                    Button("Continue at My Own Risk", role: .destructive) {
+                        Task { await model.connect(transport, allowingUntestedModels: true) }
+                    }
+                } message: {
+                    Text("On a model this app has no layout for, it may read nonsense, and a send could put wrong values on your camera. Your settings are backed up before every send, and nothing is sent until you press Send.")
+                }
             }
         }
     }
@@ -111,6 +117,10 @@ struct CameraPanel: View {
             if !identity.isTested {
                 WarningNote(title: "Experimental: untested camera",
                             detail: "Only the X-T30 III has been tested. If any slot below differs from the camera’s own menu, don’t send.")
+            }
+            if identity.transport == .bluetooth, !identity.writable {
+                WarningNote(title: "Read only over Bluetooth",
+                            detail: "This camera’s slots can be read over Bluetooth, but recipes can’t be sent that way yet. USB writing is experimental and hasn’t been tried on a real camera.")
             }
             if !model.layoutConfirmed { confirmBanner }
             VStack(alignment: .leading, spacing: 8) {

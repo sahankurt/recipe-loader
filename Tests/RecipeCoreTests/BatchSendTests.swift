@@ -15,7 +15,7 @@ final class BatchSendTests: XCTestCase {
         XCTAssertEqual(slots[5].settings, mono.asStored)
         for untouched in [1, 3, 4, 5, 7] { XCTAssertEqual(batch.edited.bytes[L.bank(untouched)], file.bytes[L.bank(untouched)]) }
         let changedOutsideSlots = (0..<L.firstBank).filter { batch.edited.bytes[$0] != file.bytes[$0] }
-        XCTAssertTrue(changedOutsideSlots.allSatisfy { SlotWriter.checksumBytes.contains($0) })
+        XCTAssertTrue(changedOutsideSlots.allSatisfy { L.layout.checksumBytes.contains($0) })
         XCTAssertFalse(changedOutsideSlots.isEmpty)
         XCTAssertEqual(Zlib.inflate(batch.packed, expectedSize: L.fileSize), batch.edited.data)
     }

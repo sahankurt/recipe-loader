@@ -58,39 +58,37 @@ final class SlotWriterTests: XCTestCase {
         XCTAssertNotNil(slots[0].settings)
     }
 
-    func test_backupFile_refusesOtherModelsWrongSizeAndBadHeader() throws {
+    func test_backupFile_refusesUnknownModelsWrongSizeAndBadHeader() throws {
         let good = try Self.makeFile().bytes
         var otherModel = good; otherModel.replaceSubrange(0x14..<(0x14 + 9), with: Array("X-T30 II\0".utf8))
+        var unknown = good; unknown.replaceSubrange(0x14..<0x34, with: Array("X-T2".utf8) + [UInt8](repeating: 0, count: 28))
         var badMagic = good; badMagic[0] = 0x58
-        XCTAssertThrowsError(try BackupFile(validating: Data(otherModel))) { XCTAssertEqual($0 as? CameraError, .wrongCamera(found: "X-T30 II")) }
+        XCTAssertThrowsError(try BackupFile(validating: Data(otherModel))) { XCTAssertEqual($0 as? CameraError, .wrongSize(found: 70_524, expected: 38_780)) }
+        XCTAssertThrowsError(try BackupFile(validating: Data(unknown))) { XCTAssertEqual($0 as? CameraError, .wrongCamera(found: "X-T2")) }
         XCTAssertThrowsError(try BackupFile(validating: Data(badMagic)))
         XCTAssertThrowsError(try BackupFile(validating: Data(good.dropLast())))
     }
 
-    func test_backupFile_acceptsAnotherModelOnlyWhenOptedIn_andStillChecksSizeAndHeader() throws {
-        let good = try Self.makeFile().bytes
-        var other = good; other.replaceSubrange(0x14..<(0x14 + 7), with: Array("X100VI\0".utf8))
-        var badMagic = other; badMagic[0] = 0x58
-
-        XCTAssertThrowsError(try BackupFile(validating: Data(other)))
-        let file = try BackupFile(validating: Data(other), allowingUntestedModels: true)
+    func test_backupFile_acceptsAKnownUntestedModel_andStillChecksSizeAndHeader() throws {
+        let file = try SampleFile.make(layout: CameraLayouts.layout(model: "X100VI", fileSize: 70_524)!)
         XCTAssertEqual(file.model, "X100VI")
         XCTAssertFalse(file.isTestedModel)
         XCTAssertTrue(try Self.makeFile().isTestedModel)
-        XCTAssertThrowsError(try BackupFile(validating: Data(other.dropLast()), allowingUntestedModels: true))
-        XCTAssertThrowsError(try BackupFile(validating: Data(badMagic), allowingUntestedModels: true))
+        XCTAssertThrowsError(try BackupFile(validating: file.data.dropLast()))
+        var badMagic = [UInt8](file.data); badMagic[0] = 0x58
+        XCTAssertThrowsError(try BackupFile(validating: Data(badMagic)))
     }
 
-    func test_plan_keepsEveryCheckForAnUntestedModelThatWasOptedIn() throws {
-        var other = try Self.makeFile().bytes; other.replaceSubrange(0x14..<(0x14 + 7), with: Array("X100VI\0".utf8))
-        let file = try BackupFile(validating: Data(other), allowingUntestedModels: true)
+    func test_plan_keepsEveryCheckForAKnownUntestedModel() throws {
+        let layout = CameraLayouts.layout(model: "X100VI", fileSize: 70_524)!
+        let file = try SampleFile.make(layout: layout)
         let edit = try SlotWriter.plan(Self.kodachrome, name: "K", slot: 2, in: file)
         XCTAssertEqual(edit.edited.model, "X100VI")
         XCTAssertEqual(try SlotWriter.slots(in: edit.edited)[1].name, "K")
 
-        var unknownByte = other; unknownByte[L.record(2) + L.Field.film] = 99
-        let odd = try BackupFile(validating: Data(unknownByte), allowingUntestedModels: true)
-        XCTAssertThrowsError(try SlotWriter.slots(in: odd))   // a layout that doesn't fit is still refused
+        var unknownByte = [UInt8](file.data); unknownByte[layout.record(2) + layout.fields.film] = 99
+        let odd = try BackupFile(validating: Data(unknownByte))
+        XCTAssertThrowsError(try SlotWriter.slots(in: odd))
     }
 
     // MARK: Planning an edit
@@ -100,7 +98,7 @@ final class SlotWriterTests: XCTestCase {
         let edit = try SlotWriter.plan(Self.kodachrome, name: "KODACHROME 64", slot: 3, in: file)
         let changed = file.bytes.indices.filter { file.bytes[$0] != edit.edited.bytes[$0] }
         XCTAssertFalse(changed.isEmpty)
-        XCTAssertTrue(changed.allSatisfy { L.bank(3).contains($0) || SlotWriter.checksumBytes.contains($0) })
+        XCTAssertTrue(changed.allSatisfy { L.bank(3).contains($0) || L.layout.checksumBytes.contains($0) })
         XCTAssertEqual(edit.changedBytes, changed.count)
     }
 
@@ -203,7 +201,7 @@ final class SlotWriterTests: XCTestCase {
         var tinted = Self.kodachrome; tinted.monoWarmCool = 2
         let edit = try SlotWriter.plan(tinted, name: "K", slot: 1, in: try Self.makeFile())
         XCTAssertEqual(edit.settings.monoWarmCool, 0)
-        XCTAssertEqual(edit.edited.bytes[L.record(1) + L.Field.monoWarmCool], 0)
+        XCTAssertEqual(edit.edited.bytes[L.record(1) + L.Field.monoWarmCool], 18)
     }
 
     func test_plan_writesNeutralColourForAMonochromeFilm() throws {

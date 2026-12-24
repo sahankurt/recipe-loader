@@ -9,7 +9,7 @@ final class AppModel {
         case disconnected
         case connecting(String)
         case connected(CameraIdentity)
-        /// A camera other than the X-T30 III answered. Nothing was read into the app; the user may opt in to try it.
+        /// A camera this app has no layout for answered. Nothing was read into the app; the user may opt in to try it.
         case untested(model: String, transport: Transport)
         case failed(String)
     }
@@ -58,13 +58,18 @@ final class AppModel {
     init() {
         do { recipes = try CustomRecipeStore.load() } catch { sourceErrors[.custom] = "Couldn’t read your saved recipes (\(error.localizedDescription))." }
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-sampleUntestedPrompt") { cameraState = .untested(model: "X100VI", transport: .bluetooth); return }
+        if arguments.contains("-sampleUntestedPrompt") { cameraState = .untested(model: "X-T2", transport: .bluetooth); return }
         let untested = arguments.contains("-sampleUntested")
-        guard untested || arguments.contains("-sampleCamera"),
-              let file = try? SampleFile.make(), let found = try? SlotWriter.slots(in: file) else { return }
-        slots = found
-        cameraState = .connected(CameraIdentity(model: untested ? "X100VI (sample)" : "X-T30 III (sample)", firmware: "", transport: .usb, isTested: !untested))
-        showsCameraProfile = !untested
+        guard untested || arguments.contains("-sampleCamera") else { return }
+        let sampleLayout = untested ? (CameraLayouts.layout(model: "X100VI", fileSize: 70_524) ?? CameraLayouts.xt30III) : CameraLayouts.xt30III
+        do {
+            let file = try SampleFile.make(layout: sampleLayout)
+            slots = try SlotWriter.slots(in: file)
+            cameraState = .connected(CameraIdentity(model: untested ? "X100VI (sample)" : "X-T30 III (sample)", firmware: "", transport: .usb, isTested: !untested, slotCount: file.layout.slotCount, writable: file.layout.writable, fileSize: file.layout.fileSize))
+            showsCameraProfile = !untested
+        } catch {
+            cameraState = .failed("Couldn’t build the sample camera (\(error.localizedDescription)).")
+        }
     }
 
     var visibleRecipes: [Recipe] {
@@ -73,6 +78,19 @@ final class AppModel {
 
     var selectedRecipe: Recipe? { recipes.first { $0.id == selectedID } }
     var identity: CameraIdentity? { if case .connected(let identity) = cameraState { identity } else { nil } }
+    var connectedLayout: CameraLayout {
+        guard let identity else { return CameraLayouts.xt30III }
+        let model = identity.model.replacingOccurrences(of: " (sample)", with: "")
+        if identity.transport == .usb {
+            return CameraLayouts.usbLayout(for: model)
+                ?? CameraLayouts.layout(model: model, fileSize: identity.fileSize)
+                ?? CameraLayouts.xt30III
+        }
+        return CameraLayouts.layout(model: model, fileSize: identity.fileSize)
+            ?? CameraLayouts.usbLayout(for: model)
+            ?? CameraLayouts.xt30III
+    }
+    private var nameLimit: Int { connectedLayout.maxNameLength }
 
     var isBusyWithCamera: Bool {
         switch send {
@@ -87,7 +105,8 @@ final class AppModel {
         if recipe.isLocked { return "This recipe is locked by \(recipe.origin.rawValue)" }
         guard let settings = recipe.settings else { return isLoadingDetail ? "Loading settings" : (detailError ?? "Settings unavailable") }
         guard let identity else { return "Connect your camera" }
-        if let refusal = settings.writeRefusal(overUSB: identity.transport == .usb) { return refusal }
+        if identity.transport == .bluetooth, !identity.writable { return "This camera can be read over Bluetooth, but recipes can’t be sent that way yet. USB writing hasn’t been tried on a real camera." }
+        if let refusal = settings.writeRefusal(overUSB: identity.transport == .usb, layout: connectedLayout, firmware: identity.firmware) { return refusal }
         if !layoutConfirmed { return "Confirm the slots match your camera" }
         return nil
     }
@@ -95,7 +114,7 @@ final class AppModel {
     /// The slots that will be written, in order, with the names they will carry on the camera.
     var sendItems: [SendItem] {
         staged.sorted { $0.key < $1.key }.compactMap { slot, recipe in
-            recipe.settings.map { SendItem(slot: slot, name: SlotName.suggested(from: recipe.name), settings: $0) }
+            recipe.settings.map { SendItem(slot: slot, name: String(SlotName.suggested(from: recipe.name).prefix(nameLimit)), settings: $0) }
         }
     }
 

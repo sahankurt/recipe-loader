@@ -26,13 +26,14 @@ final class BluetoothConnection: CameraConnection {
     func connect() async throws -> CameraIdentity {
         try await camera.connect()
         let first = try await download()
+        camera.restore = first.file.layout.restore
         // An untouched copy on the Mac before anything else happens. No copy, no connection.
         // ponytail: one file per connect, never pruned; prune by age if the folder grows.
         _ = try BackupStore.save(first.file.data, label: "at connect", fileExtension: "fujibackup")
         latest = first
         // Wired only now: during pairing the camera drops the link on purpose.
         camera.link.onDisconnect = { [weak self] in self?.onDisconnect() }
-        return CameraIdentity(model: first.file.model, firmware: camera.firmware, transport: transport, isTested: first.file.isTestedModel)
+        return CameraIdentity(model: first.file.model, firmware: camera.firmware, transport: transport, isTested: first.file.isTestedModel, slotCount: first.file.layout.slotCount, writable: first.file.layout.writable, fileSize: first.file.layout.fileSize)
     }
 
     func readSlots() async throws -> [CameraSlot] {
@@ -55,7 +56,7 @@ final class BluetoothConnection: CameraConnection {
         let fresh = try await timed("read") { try await download() }
         latest = fresh
         guard SlotWriter.slotsMatch(fresh.file, known.file) else { throw CameraError.slotsChanged }
-        let batch = try SlotWriter.plan(items, in: fresh.file)
+        let batch = try SlotWriter.plan(items, in: fresh.file, firmware: camera.firmware)
         let slots = batch.items.map { "C\($0.slot)" }.joined(separator: " ")
         let saved = try BackupStore.save(fresh.file.data, label: "before \(slots)", fileExtension: "fujibackup")
 
@@ -94,7 +95,7 @@ final class BluetoothConnection: CameraConnection {
         let stray = SlotWriter.strayDifferences(readBack.file, last.before.file)
         if slotsBack && stray == 0 { undoable = nil }   // keep Undo available if it didn't verify
         return [
-            SafetyCheck("All seven slots restored", slotsBack ? "Every slot is byte-for-byte as it was before the send." : "The slots don’t match the saved backup.", passed: slotsBack),
+            SafetyCheck("All \(current.file.layout.slotCount) slots restored", slotsBack ? "Every slot is byte-for-byte as it was before the send." : "The slots don’t match the saved backup.", passed: slotsBack),
             SafetyCheck("Other settings untouched", stray == 0 ? "Nothing outside the custom slots changed." : "\(stray) bytes outside the slots differ from the backup.", passed: stray == 0),
         ]
     }
@@ -110,8 +111,12 @@ final class BluetoothConnection: CameraConnection {
     }
 
     private func download() async throws -> Download {
-        let result = try await camera.downloadSettings(expectedSize: XT30III.fileSize)
-        return (try BackupFile(validating: result.file, allowingUntestedModels: allowsUntestedModels), result.wire)
+        let sizes = CameraLayouts.fileSizes(for: camera.modelName)
+        let allowed = sizes.isEmpty ? CameraLayouts.all.map(\.fileSize) : sizes
+        let result = try await camera.downloadSettings(allowedSizes: Array(Set(allowed)).sorted())
+        let file = try BackupFile(validating: result.file, allowingUntestedModels: allowsUntestedModels)
+        camera.restore = file.layout.restore
+        return (file, result.wire)
     }
 
     /// Reads the camera back soon after a restore, and once more after a longer wait if it wasn't ready.
@@ -122,6 +127,9 @@ final class BluetoothConnection: CameraConnection {
         for wait in Self.readBackWaits {
             do {
                 try await Task.sleep(for: .seconds(wait))
+                if latest?.file.layout.restore.reconnect == true, !camera.link.isConnected {
+                    try await camera.connect()
+                }
                 return try await download()
             } catch {
                 failure = error

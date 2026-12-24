@@ -31,4 +31,12 @@ public enum Zlib {
         guard status == Z_OK, Int(destLen) == expectedSize else { return nil }
         return output
     }
+
+    /// Unpacks a settings file whose size is one of the known camera layouts.
+    public static func inflate(_ input: Data, allowedSizes: [Int]) -> Data? {
+        for size in allowedSizes {
+            if let file = inflate(input, expectedSize: size) { return file }
+        }
+        return nil
+    }
 }

@@ -10,7 +10,12 @@ swift build -c release $ARCH_FLAGS
 APP="Recipe Loader.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp "$(swift build -c release $ARCH_FLAGS --show-bin-path)/RecipeLoader" "$APP/Contents/MacOS/RecipeLoader"
+BIN="$(swift build -c release $ARCH_FLAGS --show-bin-path)"
+cp "$BIN/RecipeLoader" "$APP/Contents/MacOS/RecipeLoader"
+# RecipeCore loads camera-layouts.json from its resource bundle, which must sit next to the app binary.
+if [ -d "$BIN/RecipeLoader_RecipeCore.bundle" ]; then
+  cp -R "$BIN/RecipeLoader_RecipeCore.bundle" "$APP/Contents/MacOS/"
+fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

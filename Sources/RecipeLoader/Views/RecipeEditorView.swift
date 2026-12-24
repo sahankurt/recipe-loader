@@ -9,6 +9,8 @@ struct RecipeEditorView: View {
     @State private var settings: RecipeSettings
     private let original: Recipe
     private let overUSB: Bool
+    private let layout: CameraLayout
+    private let firmware: String
     private let onSave: (Recipe) -> Void
 
     private static let presets: [WhiteBalance] = [.auto, .autoWhitePriority, .autoAmbiencePriority, .daylight, .shade,
@@ -17,9 +19,11 @@ struct RecipeEditorView: View {
     /// The grouped form insets its sections by this much; the header and bottom bar line up with them.
     private static let formInset: CGFloat = 20
 
-    init(recipe: Recipe, overUSB: Bool, onSave: @escaping (Recipe) -> Void) {
+    init(recipe: Recipe, overUSB: Bool, layout: CameraLayout = CameraLayouts.xt30III, firmware: String = "", onSave: @escaping (Recipe) -> Void) {
         original = recipe
         self.overUSB = overUSB
+        self.layout = layout
+        self.firmware = firmware
         self.onSave = onSave
         _name = State(initialValue: recipe.name)
         _settings = State(initialValue: recipe.settings ?? RecipeSettings(film: .provia))
@@ -36,44 +40,52 @@ struct RecipeEditorView: View {
                     // Always present, so typing the first letter doesn't push the form down.
                     LabeledContent("On the camera", value: trimmedName.isEmpty ? "—" : SlotName.suggested(from: trimmedName))
                 } footer: {
-                    Text("Slot names on the camera hold up to \(SlotName.maxLength) plain characters.")
+                    Text("Slot names on the camera hold up to \(layout.maxNameLength) plain characters.")
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Section("Film") {
                     Picker("Film Simulation", selection: $settings.film) {
-                        ForEach(FilmSimulation.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(FilmSimulation.allCases.filter { layout.filmCodes[$0] != nil }, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     strength("Grain Effect", $settings.grain)
-                    if settings.grain != .off {
+                    if settings.grain != .off, layout.fields.grainSize != nil {
                         Picker("Grain Size", selection: $settings.grainSize) {
                             ForEach(GrainSize.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
                     }
-                    if settings.film.takesMonoTint {
-                        number("Mono Warm/Cool", $settings.monoWarmCool, -9...9)
-                        number("Mono Magenta/Green", $settings.monoMagentaGreen, -9...9)
+                    if settings.film.takesMonoTint, layout.fields.monoWarmCool != nil {
+                        number("Mono Warm/Cool", $settings.monoWarmCool, layout.writableMono)
+                        number("Mono Magenta/Green", $settings.monoMagentaGreen, layout.writableMono)
                     }
                     if !settings.film.isMonochrome {
                         strength("Color Chrome Effect", $settings.colorChrome)
-                        strength("Color Chrome FX Blue", $settings.colorChromeBlue)
+                        if layout.fields.fxBlue != nil { strength("Color Chrome FX Blue", $settings.colorChromeBlue) }
                         number("Color", $settings.color, -4...4)
                     }
-                    strength("Smooth Skin Effect", $settings.smoothSkin)
+                    if layout.fields.smoothSkin != nil { strength("Smooth Skin Effect", $settings.smoothSkin) }
                 }
                 Section("White Balance") {
                     Picker("White Balance", selection: whiteBalanceChoice) {
-                        ForEach(Self.presets.indices, id: \.self) { Text(Self.presets[$0].label).tag($0) }
-                        Text("Kelvin").tag(Self.presets.count)
+                        ForEach(availablePresets.indices, id: \.self) { Text(availablePresets[$0].label).tag($0) }
+                        Text("Kelvin").tag(availablePresets.count)
                     }
                     if case .kelvin(let kelvin) = settings.whiteBalance {
-                        stepped("Color Temperature", "\(kelvin) K") {
-                            Stepper("Color Temperature", value: Binding(get: { kelvin }, set: { settings.whiteBalance = .kelvin($0) }),
-                                    in: Self.kelvinRange, step: Self.kelvinStep)
+                        if let table = layout.kelvinTable {
+                            Picker("Color Temperature", selection: Binding(get: { table.contains(kelvin) ? kelvin : (table.min(by: { abs($0 - kelvin) < abs($1 - kelvin) }) ?? kelvin) }, set: { settings.whiteBalance = .kelvin($0) })) {
+                                ForEach(table, id: \.self) { Text("\($0) K").tag($0) }
+                            }
+                        } else {
+                            stepped("Color Temperature", "\(kelvin) K") {
+                                Stepper("Color Temperature", value: Binding(get: { kelvin }, set: { settings.whiteBalance = .kelvin($0) }),
+                                        in: Self.kelvinRange, step: Self.kelvinStep)
+                            }
                         }
                     }
-                    number("Shift Red", $settings.wbShiftRed, -9...9)
-                    number("Shift Blue", $settings.wbShiftBlue, -9...9)
+                    if layout.fields.wbShiftRed != nil {
+                        number("Shift Red", $settings.wbShiftRed, -9...9)
+                        number("Shift Blue", $settings.wbShiftBlue, -9...9)
+                    }
                 }
                 Section("Tone") {
                     Picker("Dynamic Range", selection: $settings.dynamicRange) {
@@ -83,7 +95,7 @@ struct RecipeEditorView: View {
                     tone("Shadow", $settings.shadow)
                     number("Sharpness", $settings.sharpness, -4...4)
                     number("Noise Reduction", $settings.noiseReduction, -4...4)
-                    number("Clarity", $settings.clarity, -5...5)
+                    if layout.fields.clarity != nil { number("Clarity", $settings.clarity, -5...5) }
                 }
             }
             .formStyle(.grouped)
@@ -91,6 +103,14 @@ struct RecipeEditorView: View {
             bottomBar
         }
         .frame(width: 480, height: 600)
+        .onAppear(perform: snapKelvinToTable)
+    }
+
+    /// A recipe can arrive with a Kelvin value this camera does not offer. Snap it to the nearest table entry so the picker and the stored value stay the same.
+    private func snapKelvinToTable() {
+        guard case .kelvin(let kelvin) = settings.whiteBalance, let table = layout.kelvinTable, !table.contains(kelvin),
+              let nearest = table.min(by: { abs($0 - kelvin) < abs($1 - kelvin) }) else { return }
+        settings.whiteBalance = .kelvin(nearest)
     }
 
     private var header: some View {
@@ -108,7 +128,7 @@ struct RecipeEditorView: View {
     }
 
     private var bottomBar: some View {
-        let refusal = settings.writeRefusal(overUSB: overUSB)
+        let refusal = settings.writeRefusal(overUSB: overUSB, layout: layout, firmware: firmware)
         return VStack(alignment: .leading, spacing: 12) {
             if let refusal {
                 WarningNote(title: "You can save this, but it can’t be sent yet.", detail: refusal)
@@ -121,7 +141,7 @@ struct RecipeEditorView: View {
                 Spacer(minLength: 0)
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    onSave(Recipe(id: original.id, name: trimmedName, origin: .custom, pageURL: nil, settings: settings.asEdited))
+                    onSave(Recipe(id: original.id, name: trimmedName, origin: .custom, pageURL: nil, settings: settings.asEdited(for: layout)))
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -136,13 +156,19 @@ struct RecipeEditorView: View {
         .animation(reduceMotion ? nil : Motion.settle, value: refusal)
     }
 
+    private var availablePresets: [WhiteBalance] {
+        Self.presets.filter { preset in layout.whiteBalanceTable.contains { $0.mode == preset.mode } }
+    }
+
     /// The picker shows the presets and one "Kelvin" entry; the temperature itself has its own row.
     private var whiteBalanceChoice: Binding<Int> {
         Binding {
-            Self.presets.firstIndex(of: settings.whiteBalance) ?? Self.presets.count
+            availablePresets.firstIndex(of: settings.whiteBalance) ?? availablePresets.count
         } set: { index in
-            if index < Self.presets.count { settings.whiteBalance = Self.presets[index] }
-            else if case .kelvin = settings.whiteBalance {} else { settings.whiteBalance = .kelvin(Self.startingKelvin) }
+            if index < availablePresets.count { settings.whiteBalance = availablePresets[index] }
+            else if case .kelvin = settings.whiteBalance {} else {
+                settings.whiteBalance = .kelvin(layout.kelvinTable?.min(by: { abs($0 - Self.startingKelvin) < abs($1 - Self.startingKelvin) }) ?? Self.startingKelvin)
+            }
         }
     }
 
@@ -157,7 +183,7 @@ struct RecipeEditorView: View {
     }
 
     private func tone(_ title: String, _ value: Binding<Double>) -> some View {
-        stepped(title, (value.wrappedValue > 0 ? "+" : "") + value.wrappedValue.formatted()) { Stepper(title, value: value, in: -2...4, step: 0.5) }
+        stepped(title, (value.wrappedValue > 0 ? "+" : "") + value.wrappedValue.formatted()) { Stepper(title, value: value, in: -2...4, step: layout.tones == .wholeSteps ? 1 : 0.5) }
     }
 
     /// A row with its value on the right, next to the stepper that changes it.
@@ -179,11 +205,17 @@ private extension FilmSimulation {
 
 private extension RecipeSettings {
     /// Drops values that only apply to the other kind of film, so a hidden control can't leave something behind.
-    var asEdited: RecipeSettings {
+    func asEdited(for layout: CameraLayout) -> RecipeSettings {
         var copy = self
         if film.isMonochrome { copy.color = 0; copy.colorChrome = .off; copy.colorChromeBlue = .off }
         if !film.takesMonoTint { copy.monoWarmCool = 0; copy.monoMagentaGreen = 0 }
         if grain == .off { copy.grainSize = .small }
+        if layout.fields.fxBlue == nil { copy.colorChromeBlue = .off }
+        if layout.fields.smoothSkin == nil { copy.smoothSkin = .off }
+        if layout.fields.grainSize == nil { copy.grainSize = .small }
+        if layout.fields.clarity == nil { copy.clarity = 0 }
+        if layout.fields.wbShiftRed == nil { copy.wbShiftRed = 0; copy.wbShiftBlue = 0 }
+        if layout.fields.monoWarmCool == nil { copy.monoWarmCool = 0; copy.monoMagentaGreen = 0 }
         return copy
     }
 }

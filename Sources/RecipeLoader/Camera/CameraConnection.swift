@@ -12,6 +12,11 @@ struct CameraIdentity: Equatable, Sendable {
     let transport: Transport
     /// False when the user chose to continue with a model this app has never been checked against.
     var isTested = true
+    var slotCount = 7
+    /// False when this layout can be read over Bluetooth but not written that way.
+    var writable = true
+    /// Settings-file size of the layout in use. USB uses the layout that stores the fewest fields.
+    var fileSize = CameraLayouts.xt30III.fileSize
 }
 
 /// What the app needs from a camera, whichever cable (or none) is used.
@@ -23,7 +28,7 @@ protocol CameraConnection: AnyObject {
     /// Called when the camera goes away on its own (switched off, unplugged, out of range).
     var onDisconnect: () -> Void { get set }
     var canUndo: Bool { get }
-    /// Set before `connect` when the user has opted in to trying a model other than the X-T30 III.
+    /// Set before `connect` when the user has opted in to trying a model this app has no layout for.
     var allowsUntestedModels: Bool { get set }
     /// True once the latest `send` began changing the camera. An error before that means nothing was written.
     var writeStarted: Bool { get }

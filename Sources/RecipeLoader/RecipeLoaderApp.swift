@@ -77,6 +77,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: sheetIsUp) { SendSheet(model: model) }
         .sheet(isPresented: $model.showsCameraProfile) { CameraProfileView(model: model) }
-        .sheet(item: $model.editing) { RecipeEditorView(recipe: $0, overUSB: model.identity?.transport == .usb) { model.saveCustom($0) } }
+        .sheet(item: $model.editing) { RecipeEditorView(recipe: $0, overUSB: model.identity?.transport == .usb, layout: model.connectedLayout, firmware: model.identity?.firmware ?? "") { model.saveCustom($0) } }
     }
 }

@@ -32,10 +32,8 @@ final class BluetoothCamera {
         static let fail = Data([0x00, 0x00])
     }
 
-    /// Restore pacing for the X-T30 III, from FujiPic's layout table.
+    /// Pairing and transfer waits. Restore pacing comes from the connected camera's layout.
     private enum Pace {
-        static let firstAsk = 0.7, askEvery = 0.5, answerTimeout = 2.0
-        static let asks = 20
         static let stateTimeout = 20.0
         static let settleBeforeFirstRequest = 3.0
         static let pairingRetries = 45, pairingRetryEvery = 2.0
@@ -48,6 +46,7 @@ final class BluetoothCamera {
     private var cancelled = false
     private(set) var modelName = ""
     private(set) var firmware = ""
+    var restore = CameraLayouts.xt30III.restore
     var onStatus: (String) -> Void = { _ in }
 
     // MARK: Connect and pair
@@ -113,7 +112,7 @@ final class BluetoothCamera {
     // MARK: Download
 
     /// Downloads the settings file: the bytes as sent (`wire`) and unpacked (`file`). Reads only; changes nothing on the camera.
-    func downloadSettings(expectedSize: Int) async throws -> (wire: Data, file: Data) {
+    func downloadSettings(allowedSizes: [Int]) async throws -> (wire: Data, file: Data) {
         onStatus("Asking the camera for its settings")
         [ID.transaction, ID.backupState].forEach(link.clearNotices)
         try await link.write(ID.backupRequest, Word.request)
@@ -131,8 +130,9 @@ final class BluetoothCamera {
                 onStatus("Reading settings (part \(bodies.count))")
             }
             let packed = try Framing.join(bodies)
-            guard let file = Zlib.inflate(packed, expectedSize: expectedSize) else {
-                throw CameraError.transferDamaged("it didn’t unpack to the \(expectedSize) bytes an X-T30 III sends; a camera that lays its settings out differently can’t be read")
+            guard let file = Zlib.inflate(packed, allowedSizes: allowedSizes) else {
+                let sizes = allowedSizes.map(String.init).joined(separator: " or ")
+                throw CameraError.transferDamaged("it didn’t unpack to the \(sizes) bytes this camera’s layout uses; a camera that lays its settings out differently can’t be read")
             }
             try await link.write(ID.result, Word.end)
             return (packed, file)
@@ -176,13 +176,13 @@ final class BluetoothCamera {
     }
 
     private func askUntilReadyToRestore() async throws {
-        try await Task.sleep(for: .seconds(Pace.firstAsk))
-        for _ in 0..<Pace.asks {
+        try await Task.sleep(for: .seconds(restore.firstAskSeconds))
+        for _ in 0..<restore.asks {
             guard link.isConnected else { throw CameraError.link("The camera disconnected.") }
             try await link.write(ID.restoreRequest, Word.request)
-            if let answer = try? await link.nextNotice(ID.restoreState, seconds: Pace.answerTimeout, for: "restore readiness"), answer == Word.ready { return }
+            if let answer = try? await link.nextNotice(ID.restoreState, seconds: restore.answerTimeoutSeconds, for: "restore readiness"), answer == Word.ready { return }
             if let current = try? await link.read(ID.restoreState), current == Word.ready { return }
-            try await Task.sleep(for: .seconds(Pace.askEvery))
+            try await Task.sleep(for: .seconds(restore.askEverySeconds))
         }
         throw CameraError.cameraNotReady("Half-press the shutter, stay on the shooting screen (no menus) and try again.")
     }

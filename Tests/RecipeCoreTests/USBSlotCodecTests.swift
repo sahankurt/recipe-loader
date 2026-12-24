@@ -77,6 +77,16 @@ final class USBSlotCodecTests: XCTestCase {
         XCTAssertThrowsError(try USBSlotCodec.writes(for: SlotWriterTests.kodachrome, name: "bad;name"))
     }
 
+    func test_decode_marksAFilmTheLayoutDoesNotHaveAsUnreadable() throws {
+        var snap = try snapshot(SlotWriterTests.kodachrome, name: "X")
+        snap.values[0xD192] = USBSlotCodec.word(12)   // Acros on the USB film table
+        let layout = CameraLayouts.layout(model: "X-S10", fileSize: 35_708)!
+        XCTAssertNil(layout.filmCodes[.acros])
+        let slot = USBSlotCodec.decode(snap, layout: layout)
+        XCTAssertNil(slot.settings)
+        XCTAssertNotNil(slot.problem)
+    }
+
     func test_readBackMatches_acceptsTheCamerasOtherCodesForGrainOff() {
         let off = USBSlotCodec.word(1)
         XCTAssertTrue(USBSlotCodec.readBackMatches(code: 0xD195, wrote: off, read: USBSlotCodec.word(7)))
