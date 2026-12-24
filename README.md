@@ -48,6 +48,18 @@ You can also write your own recipes in the app; those stay on your Mac.
 
 Fujifilm does not document how settings are stored or transferred. The details here come from the open-source [FujiKit](https://github.com/maam00/fujikit) protocol notes, from studying how an existing recipe app talks to this camera, and from comparing settings files saved by a real X-T30 III. Anything that could not be confirmed on the camera is refused, not guessed.
 
+## Download
+
+Get `Recipe-Loader-0.1.0.zip` from the [latest release](https://github.com/sahankurt/recipe-loader/releases/latest), unzip it, and move **Recipe Loader** to your Applications folder. It runs on Apple silicon and Intel Macs with macOS 14 or later. The Intel build has not been tried on an Intel Mac.
+
+The app is not signed with an Apple Developer ID, so macOS will refuse to open it the first time and say it cannot check it for malicious software. If you decide to trust it:
+
+1. Try to open the app once, then close the warning.
+2. Open **System Settings › Privacy & Security** and scroll down to the message about Recipe Loader.
+3. Click **Open Anyway** and confirm.
+
+If you would rather not do that, build it yourself from the source below. The result is the same app.
+
 ## Build
 
 Requires macOS 14 or later and Xcode (for the Swift toolchain).

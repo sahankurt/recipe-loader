@@ -1,12 +1,16 @@
 #!/bin/bash
-# Builds "Recipe Loader.app" next to this script. Usage: ./make-app.sh
+# Builds "Recipe Loader.app" next to this script.
+# Usage: ./make-app.sh              for this Mac
+#        ./make-app.sh --universal  for both Apple silicon and Intel Macs
 set -euo pipefail
 cd "$(dirname "$0")"
-swift build -c release
+ARCH_FLAGS=""
+if [ "${1:-}" = "--universal" ]; then ARCH_FLAGS="--arch arm64 --arch x86_64"; fi
+swift build -c release $ARCH_FLAGS
 APP="Recipe Loader.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp "$(swift build -c release --show-bin-path)/RecipeLoader" "$APP/Contents/MacOS/RecipeLoader"
+cp "$(swift build -c release $ARCH_FLAGS --show-bin-path)/RecipeLoader" "$APP/Contents/MacOS/RecipeLoader"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
