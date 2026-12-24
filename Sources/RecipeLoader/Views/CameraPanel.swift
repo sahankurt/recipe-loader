@@ -1,0 +1,214 @@
+import RecipeCore
+import SwiftUI
+
+struct CameraPanel: View {
+    @Bindable var model: AppModel
+    @State private var confirmsUndo = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch model.cameraState {
+                case .disconnected: connectChoices(error: nil)
+                case .failed(let message): connectChoices(error: message)
+                case .connecting(let status): connecting(status)
+                case .connected(let identity): connected(identity)
+                }
+            }
+            .padding(16)
+            .animation(Motion.settle, value: model.cameraState)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.identity != nil { footer }
+        }
+    }
+
+    /// Lines up with the send bar next to it.
+    private var footer: some View {
+        HStack {
+            if model.layoutConfirmed { Button("Slot Settings…") { model.showsCameraProfile = true } }
+            Spacer()
+            Button("Disconnect") { model.disconnect() }
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.window)
+        .topHairline()
+    }
+
+    // MARK: Not connected
+
+    private func connectChoices(error: String?) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Camera").font(.title2.weight(.semibold))
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            ConnectButton(title: "Connect with Bluetooth", symbol: "dot.radiowaves.left.and.right",
+                          steps: "Unplug USB. On the camera choose Bluetooth › Pairing the first time, or half-press the shutter if it’s already paired.") {
+                Task { await model.connect(.bluetooth) }
+            }
+            ConnectButton(title: "Connect with USB", symbol: "cable.connector",
+                          steps: "Set CONNECTION MODE to USB RAW CONV./BACKUP RESTORE, plug in the cable and switch the camera on. USB hasn’t been tried on a real camera yet.") {
+                Task { await model.connect(.usb) }
+            }
+            Text("Only the X-T30 III is supported. Other models are refused before anything is written.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func connecting(_ status: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Camera").font(.title2.weight(.semibold))
+            HStack(alignment: .top, spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(status).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Cancel") { model.disconnect() }
+        }
+    }
+
+    // MARK: Connected
+
+    private func connected(_ identity: CameraIdentity) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(identity.model).font(.title2.weight(.semibold)).tracking(-0.2)
+                    Text("Connected over \(identity.transport.rawValue) · firmware \(identity.firmware.isEmpty ? "unknown" : identity.firmware)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if !model.layoutConfirmed { confirmBanner }
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel(text: "Custom slots")
+                VStack(spacing: 6) {
+                    ForEach(model.slots) { slot in
+                        SlotRow(slot: slot, isSelected: model.staged[slot.index] != nil, pending: model.staged[slot.index]?.name) {
+                            withAnimation(Motion.settle) { model.toggleStage(slot.index) }
+                        }
+                    }
+                }
+                Text(model.staged.isEmpty ? "Click a slot to queue the selected recipe for it."
+                                          : "Click a queued slot to take its recipe off.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .transaction { $0.animation = nil }   // swap, don't cross-fade two sentences
+            }
+            if model.canUndo {
+                Card {
+                    HStack {
+                        Label("The last send can be undone", systemImage: "arrow.uturn.backward").font(.callout)
+                        Spacer()
+                        Button("Undo…") { confirmsUndo = true }
+                    }
+                }
+                .confirmationDialog("Put back the settings from before the last send?", isPresented: $confirmsUndo) {
+                    Button("Put Them Back", role: .destructive) { Task { await model.undoLastSend() } }
+                } message: {
+                    Text("The camera is checked first. If anything has changed on it since the send, nothing is written.")
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private var confirmBanner: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Check before the first send", systemImage: "checklist").font(.callout.weight(.semibold))
+                Text("Compare what the app read with EDIT/SAVE CUSTOM SETTING on the camera. If every slot matches, the app is reading your camera correctly.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Compare Slots…") { model.showsCameraProfile = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
+private struct ConnectButton: View {
+    let title: String
+    let symbol: String
+    let steps: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Card {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: symbol).font(.title3).foregroundStyle(.tint).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.callout.weight(.semibold))
+                        Text(steps).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+    }
+}
+
+struct SlotRow: View {
+    let slot: CameraSlot
+    let isSelected: Bool
+    var emptyHint = "Save to it on the camera first"
+    /// The recipe waiting to replace this slot, if any.
+    var pending: String?
+    let action: () -> Void
+
+    private static let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Text("C\(slot.index)")
+                    .font(.caption.weight(.bold)).monospacedDigit()
+                    .frame(width: 32, height: 24)
+                    .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .foregroundStyle(isSelected ? .white : .primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(slot.inUse ? (slot.name.isEmpty ? "Unnamed" : slot.name) : "Empty")
+                        .font(.callout.weight(.medium)).lineLimit(1)
+                    Text(subtitle).font(.caption).lineLimit(1)
+                        .foregroundStyle(pending == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        .transaction { $0.animation = nil }   // swap, don't cross-fade two lines of text
+                }
+                Spacer(minLength: 0)
+                trailingMark
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(isSelected ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(.quaternary.opacity(0.4)), in: Self.shape)
+            .overlay { if isSelected { Self.shape.strokeBorder(.tint.opacity(0.35), lineWidth: 1) } }
+            .contentShape(Self.shape)
+            .opacity(slot.inUse ? 1 : 0.55)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Slot C\(slot.index), \(slot.inUse ? slot.name : "empty")" + (pending.map { ", will become \($0)" } ?? ""))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Decorative: the row's label and selected trait already say the same thing.
+    @ViewBuilder private var trailingMark: some View {
+        Group {
+            if pending != nil {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            } else if isSelected {
+                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.tint)
+            } else if slot.problem != nil {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var subtitle: String {
+        if let pending { return "Becomes “\(pending)”" }
+        if let problem = slot.problem { return problem }
+        if !slot.inUse { return emptyHint }
+        return slot.settings?.film.rawValue ?? ""
+    }
+}
